@@ -199,6 +199,11 @@ func TestPickerPage(t *testing.T) {
 	if !strings.Contains(body, "Link previews") || !strings.Contains(body, "api/card") {
 		t.Fatalf("unexpected picker page:\n%s", body)
 	}
+	// The plugin page is a full-page navigation outside the app shell, so it
+	// needs its own way back into Silo.
+	if !strings.Contains(body, `<a href="/">`) {
+		t.Fatalf("the picker page has no way back to Silo:\n%s", body)
+	}
 	if got := resp.GetHeaders()["Cache-Control"]; got != "no-store" {
 		t.Fatalf("cache-control = %q", got)
 	}
