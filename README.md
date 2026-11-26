@@ -1,0 +1,134 @@
+# Link Previews for Silo
+
+Rich link previews for Silo items shared outside Silo.
+
+A link to `https://your-silo/item/movie-tmdb-1340206` shows up in Discord, Slack,
+Telegram, Signal, WhatsApp or iMessage as a bare URL with the title "Silo": the
+item page needs a signed-in session, and the chat client's crawler has none.
+This plugin adds a **public preview page** per item, so the crawler can read a
+title, a year, an overview and artwork, while a person opening the same link
+lands on the item itself.
+
+```
+https://your-silo/api/v2/plugin-content/plugins/<id>/p/movie-tmdb-1340206
+        │                                                └── what a crawler reads
+        └── the host's plugin content mount
+```
+
+## What a preview shows, and what it does not
+
+The page is built from **the content ID in the URL** and **public TMDB
+metadata**. Nothing else.
+
+| | |
+|---|---|
+| Title, year, overview, artwork | TMDB |
+| Artwork host | `image.tmdb.org` (the crawler never touches your server for it) |
+| Reply for an item you have | identical to the reply for an item you do not have |
+| Library rows, files, watch state, users | never read |
+
+That last row is the point. A preview route that answered only for items in the
+library would be an oracle: anyone who can reach it could walk TMDB IDs and
+learn exactly what a server holds. So by default this plugin answers for any
+well-formed ID.
+
+`require_library_item` changes that trade-off on purpose — turn it on only if
+you want previews to 404 for items you do not have, and accept that the route
+then tells people what you have.
+
+## Install
+
+A plugin package is the `plugin` binary (its manifest is embedded) or a zip with
+`plugin` + `manifest.json` at the root.
+
+```sh
+make build          # ./plugin for this machine
+make package        # dist/*.zip for linux/amd64, linux/arm64, darwin/arm64
+```
+
+Then, in Silo: **Admin → Plugins → Install**, upload `plugin` (or the zip), and
+open **Link Previews**.
+
+## Configure
+
+### TMDB credential (required)
+
+Link Previews needs a key of its own — a **v4 read access token** (the long
+`eyJ…` JWT) or a **v3 API key** (32 hex characters), from your TMDB account
+under *Settings → API*. This is separate from the key Silo's own metadata
+provider uses; plugins cannot read host settings.
+
+Use **Test configuration** to check it before saving.
+
+### Public URL (required for shareable links)
+
+A chat client only unfurls a link it can reach over the internet: a Tailscale
+Funnel, a tunnel or a reverse proxy. Silo's `server.public_url` setting must
+name that address, because preview URLs (`og:url` and the link the picker hands
+you) are built from the host's `plugin_proxy_base_url`.
+
+Without it the page still renders and still works when shared — only `og:url`
+and the absolute link the picker shows are missing.
+
+### Settings
+
+| Key | Default | Meaning |
+|---|---|---|
+| `tmdb.api_key` | — | TMDB v3 API key |
+| `tmdb.read_token` | — | TMDB v4 read access token (wins over the API key) |
+| `tmdb.language` | `en-US` | Metadata language |
+| `previews.site_name` | `Silo` | Label above the title |
+| `previews.prefer_backdrop` | `true` | Landscape art for banner-style previews, poster otherwise |
+| `previews.require_library_item` | `false` | Only answer for items in the library (see above) |
+| `previews.cache_ttl_seconds` | `3600` | `Cache-Control` lifetime; also the in-memory answer cache |
+| `previews.max_requests_per_second` | `5` | Public route rate limit (members are never limited) |
+
+## Routes
+
+| Path | Access | Purpose |
+|---|---|---|
+| `GET /p/<content id>` | public | The Open Graph page. Sends a browser to `/item/<content id>`; a crawler reads the tags and stops. |
+| `GET /api/card?item=<content id>` | authenticated | The same card as JSON, for the picker page. |
+| `GET /` | authenticated, navigable | Picker: paste an item link, copy the preview link. |
+
+Content IDs are Silo's own: `movie-…`, `series-…`, `season-…`, `episode-…`, with
+a `tmdb`, `imdb` or `tvdb` provider. IMDb and TVDB IDs are mapped to TMDB
+through `/3/find`, so a `series-tvdb-…` link previews like any other.
+
+## Rate limiting and caching
+
+The public route is the only one the internet can reach, so it is bounded:
+answers are cached in memory (bounded at 4096 entries, `cache_ttl_seconds`),
+and requests over `max_requests_per_second` get `429`. One upstream lookup per
+distinct ID per TTL is the worst case, not one per request.
+
+## Development
+
+```sh
+make test                     # unit tests, no network
+make lint
+
+# End-to-end, driving the built binary the way the host does, live against TMDB:
+go build -o plugin . && go run ./tools/preview-e2e \
+  -plugin ./plugin -item movie-tmdb-1340206 -read-token "$TMDB_READ_TOKEN"
+```
+
+`tools/preview-e2e` starts the plugin over go-plugin, sends `Configure`, calls
+the configuration check, and then calls the routes — the closest thing to a
+host that runs without a Silo instance.
+
+## Limitations
+
+- **There is no share button in Silo's item page.** Plugins cannot inject UI
+  into the item page today, so sharing is: copy the item URL from the address
+  bar, paste it into **Link Previews**, copy the preview link. A host-side
+  "copy preview link" action would remove that step.
+- **One link per item.** The preview link is not the item link; paste the
+  item link and the picker converts it.
+- **TVDB IDs** are resolved through TMDB's mapping. A show TMDB does not know,
+  or one mapped only by TVDB, has no preview.
+- **Local items** (`local-<hex>`) have no external identity and no preview.
+
+## License
+
+MIT.

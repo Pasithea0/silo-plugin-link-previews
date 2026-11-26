@@ -1,0 +1,142 @@
+{
+  "plugin_id": "pasithea.link-previews",
+  "version": "0.1.0",
+  "checksum": "0000000000000000000000000000000000000000000000000000000000000000",
+  "silo_api_version": "v1",
+  "category": "Apps",
+  "presentation": {
+    "display_name": "Link Previews",
+    "summary": "Rich link previews for Silo items shared outside Silo.",
+    "description_markdown": "A link to an item in Silo shows no preview when it is pasted into Discord, Slack, Telegram, Signal, WhatsApp or iMessage: the item page needs a signed-in session, so the chat client's crawler can only read the word \"Silo\".\n\nThis plugin adds a public preview page per item. Share `…/p/<content id>` instead of `…/item/<content id>` and the chat client renders the title, year, overview and artwork; anyone who opens the same link in a browser lands on the item itself.\n\nThe page is built from the content ID in the URL plus public TMDB metadata. It never reads the library, so the crawler never sees anything that belongs to the server.",
+    "setup_markdown": "### 1. Add a TMDB credential\n\nLink Previews reads public metadata from TMDB, so it needs a key of its own: a **v4 read access token** (the long `eyJ…` JWT) or a **v3 API key** (32 hex characters), both from your TMDB account under **Settings → API**. This key is separate from the one Silo's own metadata provider uses.\n\n### 2. Check the public URL\n\nChat clients only unfurl a link they can reach, so this only works if your Silo is reachable from the internet for them — a Tailscale Funnel, a tunnel, or a reverse proxy. Silo's **server URL** setting (`public_url`) must be set to that address, because preview links are built from it.\n\n### 3. Share preview links\n\nOpen **Link Previews** in the sidebar, paste an item link from your address bar, and copy the preview link it gives you. Previews look like `https://your-silo/api/v2/plugin-content/plugins/<id>/p/movie-tmdb-1340206`.\n\n### What a preview does and does not reveal\n\n- The title, year, overview and artwork come from TMDB. Nothing comes from your library.\n- By default the page answers for **any** well-formed ID, whether or not you have the item. That is deliberate: if it only answered for items you hold, anyone could walk TMDB IDs and learn exactly what your server contains.\n- Artwork is linked from TMDB's CDN, so the crawler fetching a poster never touches your server.\n- Turning on **require_library_item** changes that trade-off: previews then 404 for anything not in the library, which makes the route an enumeration oracle. Read the setting's description before enabling it.",
+    "homepage_url": "https://github.com/Pasithea0/silo-plugin-link-previews",
+    "source_url": "https://github.com/Pasithea0/silo-plugin-link-previews",
+    "support_url": "https://github.com/Pasithea0/silo-plugin-link-previews/issues",
+    "publisher_name": "Pasithea",
+    "publisher_url": "https://github.com/Pasithea0",
+    "license_spdx": "MIT"
+  },
+  "supported_platforms": [
+    { "os": "linux", "arch": "amd64" },
+    { "os": "linux", "arch": "arm64" },
+    { "os": "darwin", "arch": "arm64" }
+  ],
+  "metadata": {
+    "configuration_check": true
+  },
+  "capabilities": [
+    {
+      "type": "http_routes.v1",
+      "id": "previews",
+      "display_name": "Link previews",
+      "description": "Serves a public preview page per item, a member-only lookup the picker page uses, and the picker page itself."
+    }
+  ],
+  "http_routes": [
+    {
+      "id": "preview",
+      "method": "GET",
+      "path": "/p/*",
+      "access": "public"
+    },
+    {
+      "id": "card",
+      "method": "GET",
+      "path": "/api/card",
+      "access": "authenticated"
+    },
+    {
+      "id": "picker",
+      "method": "GET",
+      "path": "/",
+      "access": "authenticated",
+      "navigable": true,
+      "navigation_label": "Link Previews",
+      "navigation_kind": "user"
+    }
+  ],
+  "global_config_schema": [
+    {
+      "key": "tmdb",
+      "title": "TMDB",
+      "description": "Public metadata and artwork for previews comes from TMDB. The key is only used by this plugin; Silo's own metadata provider keeps its own.",
+      "required": true,
+      "json_schema": "{\"type\":\"object\",\"properties\":{\"api_key\":{\"type\":\"string\"},\"read_token\":{\"type\":\"string\"},\"language\":{\"type\":\"string\"}},\"additionalProperties\":false}",
+      "admin_form": {
+        "submit_label": "Save TMDB settings",
+        "fields": [
+          {
+            "key": "api_key",
+            "label": "API key",
+            "description": "The v3 API key from your TMDB account (32 characters). Leave empty when using a read access token.",
+            "control": "ADMIN_FORM_CONTROL_PASSWORD",
+            "secret": true
+          },
+          {
+            "key": "read_token",
+            "label": "Read access token",
+            "description": "The v4 read access token from your TMDB account (the long eyJ… token). Used instead of the API key when set.",
+            "control": "ADMIN_FORM_CONTROL_PASSWORD",
+            "secret": true
+          },
+          {
+            "key": "language",
+            "label": "Metadata language",
+            "description": "Language previews are written in, as a TMDB language tag such as en-US or de-DE.",
+            "control": "ADMIN_FORM_CONTROL_TEXT",
+            "placeholder": "en-US",
+            "default_value": "en-US"
+          }
+        ]
+      }
+    },
+    {
+      "key": "previews",
+      "title": "Previews",
+      "description": "What a preview link shows and how much it costs to serve.",
+      "required": false,
+      "json_schema": "{\"type\":\"object\",\"properties\":{\"site_name\":{\"type\":\"string\"},\"prefer_backdrop\":{\"type\":\"boolean\"},\"require_library_item\":{\"type\":\"boolean\"},\"cache_ttl_seconds\":{\"type\":\"integer\"},\"max_requests_per_second\":{\"type\":\"number\"}},\"additionalProperties\":false}",
+      "admin_form": {
+        "submit_label": "Save preview settings",
+        "fields": [
+          {
+            "key": "site_name",
+            "label": "Site name",
+            "description": "Shown above the title in the preview card.",
+            "control": "ADMIN_FORM_CONTROL_TEXT",
+            "placeholder": "Silo",
+            "default_value": "Silo"
+          },
+          {
+            "key": "prefer_backdrop",
+            "label": "Use landscape artwork",
+            "description": "Banner-style previews use a backdrop where one exists and fall back to the poster. Turn this off to always show the poster.",
+            "control": "ADMIN_FORM_CONTROL_SWITCH",
+            "default_value": true
+          },
+          {
+            "key": "require_library_item",
+            "label": "Only preview items in the library",
+            "description": "Off by default. Turning it on makes a preview 404 for anything this server does not hold, which turns the public route into an enumeration oracle: anyone who can reach it can test TMDB IDs against your library and learn what you have. It also makes previews fail for links to items you removed.",
+            "control": "ADMIN_FORM_CONTROL_SWITCH",
+            "default_value": false
+          },
+          {
+            "key": "cache_ttl_seconds",
+            "label": "Cache lifetime (seconds)",
+            "description": "How long a preview page may be cached, by this plugin and by anything between it and the chat client. Preview answers are cached in memory for the same period.",
+            "control": "ADMIN_FORM_CONTROL_NUMBER",
+            "default_value": 3600
+          },
+          {
+            "key": "max_requests_per_second",
+            "label": "Public route rate limit",
+            "description": "Requests per second the public preview route will answer before it starts replying 429. Members using the picker are not limited.",
+            "control": "ADMIN_FORM_CONTROL_NUMBER",
+            "default_value": 5
+          }
+        ]
+      }
+    }
+  ]
+}
