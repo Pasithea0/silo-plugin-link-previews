@@ -34,4 +34,5 @@ jobs:
           files: |
             dist/*.zip
             dist/plugin-*
+            dist/checksums.txt
           generate_release_notes: true

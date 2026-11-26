@@ -21,6 +21,8 @@ name="silo-plugin-link-previews"
 
 rm -rf "$out"
 mkdir -p "$out"
+# One line per platform binary, in the sha256sum format a catalog reads.
+: > "$out/checksums.txt"
 
 for platform in $platforms; do
 	os="${platform%%/*}"
@@ -55,6 +57,7 @@ for platform in $platforms; do
 	        archive.write(os.path.join(stage, entry), entry)
 	PY
 	cp "$stage/plugin" "$out/plugin-$os-$arch"
+	printf '%s  %s\n' "$checksum" "plugin-$os-$arch" >> "$out/checksums.txt"
 	rm -rf "$stage"
 	echo "packaged ${name}_${version}_${os}_${arch}.zip"
 done
