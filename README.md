@@ -83,8 +83,12 @@ fetches previews on the device you are using.
 
 Preview pages get `og:url` and the site card gets its logo from this address.
 Without it the pages still render and item previews still work (TMDB artwork is
-already absolute) — only `og:url`, the share link text and the site card's logo
-are missing. The setting is marked restart-required in Silo.
+already absolute) — only `og:url` and the site card's logo are missing. The
+setting is marked restart-required in Silo.
+
+The **link the picker gives you never depends on this setting**: it is built on
+the host of the URL you paste, so a link copied on a LAN address and sent over a
+Tailscale name (or the other way round) still resolves for whoever opens it.
 
 ### Settings
 
@@ -109,7 +113,7 @@ are missing. The setting is marked restart-required in Silo.
 | `GET /p/site`, `GET /p/` | public | The server's own card: site name, description, logo. |
 | `GET /assets/site.png` | public | The bundled logo the server card points at. |
 | `GET /api/card?item=<content id>` | authenticated | The same card as JSON, for the picker page. |
-| `GET /` | authenticated, navigable | Picker: paste an item link, copy the preview link. |
+| `GET /` | authenticated, navigable | Picker: paste an item link, copy the preview link. The link is built on the pasted link's host, falling back to the address the page is open on. |
 
 Content IDs are Silo's own: `movie-…`, `series-…`, `season-…`, `episode-…`, with
 a `tmdb`, `imdb` or `tvdb` provider. IMDb and TVDB IDs are mapped to TMDB

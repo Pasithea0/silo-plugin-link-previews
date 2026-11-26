@@ -239,8 +239,10 @@ func TestCardJSON(t *testing.T) {
 	if payload["title"] != "Dune: Part Two (2024)" {
 		t.Fatalf("title = %v", payload["title"])
 	}
-	if payload["share_url"] != testBase+"/p/movie-tmdb-693134" {
-		t.Fatalf("share_url = %v", payload["share_url"])
+	// No absolute URL: the picker builds the link on the host the person pasted,
+	// which may differ from any address this server knows about itself.
+	if _, present := payload["share_url"]; present {
+		t.Fatalf("share_url should not be returned, got %v", payload["share_url"])
 	}
 	if payload["share_path"] != "p/movie-tmdb-693134" {
 		t.Fatalf("share_path = %v", payload["share_path"])
@@ -250,18 +252,14 @@ func TestCardJSON(t *testing.T) {
 	}
 }
 
-func TestCardJSONWithoutAPublicBaseStillGivesAPath(t *testing.T) {
-	h := newHandler(t, "")
-	resp := request(t, h, http.MethodGet, "/api/card", map[string]string{"item": "movie-tmdb-693134"})
-	var payload map[string]any
-	if err := json.Unmarshal(resp.GetBody(), &payload); err != nil {
-		t.Fatal(err)
-	}
-	if _, present := payload["share_url"]; present {
-		t.Fatal("share_url should be absent without a public base")
-	}
-	if payload["share_path"] != "p/movie-tmdb-693134" {
-		t.Fatalf("share_path = %v", payload["share_path"])
+func TestCardJSONIsIndependentOfThePublicBase(t *testing.T) {
+	// The answer must not change with the server's own idea of its address.
+	withBase := request(t, newHandler(t, testBase), http.MethodGet, "/api/card",
+		map[string]string{"item": "movie-tmdb-693134"})
+	withoutBase := request(t, newHandler(t, ""), http.MethodGet, "/api/card",
+		map[string]string{"item": "movie-tmdb-693134"})
+	if string(withBase.GetBody()) != string(withoutBase.GetBody()) {
+		t.Fatalf("the card depends on the public base:\n%s\n%s", withBase.GetBody(), withoutBase.GetBody())
 	}
 }
 

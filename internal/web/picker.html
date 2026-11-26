@@ -80,7 +80,7 @@
 </p>
 
 <form id="lookup" autocapitalize="off" autocomplete="off" spellcheck="false">
-  <input id="item" type="text" placeholder="https://silo.example/item/movie-tmdb-1340206 or movie-tmdb-1340206" aria-label="Item link or content ID">
+  <input id="item" type="text" placeholder="https://silo.example/item/movie-tmdb-1340206 — paste the link you would share" aria-label="Item link or content ID">
   <button type="submit">Make link</button>
 </form>
 
@@ -129,17 +129,32 @@
   var copy = document.getElementById("copy");
   var itemPath = "";
 
-  // A pasted Silo link may carry a query, a fragment, a trailing slash or a
-  // locale prefix, so take the segment after /item/ when there is one.
+  var CONTENT_ID = /^(movie|series|season|episode)-[a-z]+-[a-z0-9]+(-[0-9]+){0,2}$/i;
+
+  // A pasted Silo link names the host that person actually reaches the server
+  // at, which is often not the address this page was opened on and not
+  // necessarily the public URL the server advertises. The preview link is built
+  // on that host, so a link copied on the LAN and sent over the tailnet (or the
+  // other way round) still resolves.
   function parseItem(raw) {
     var value = String(raw || "").trim();
-    if (!value) return "";
-    var match = value.match(/\/item\/([a-z0-9-]+)/i);
-    if (match) return match[1].toLowerCase();
-    if (/^(movie|series|season|episode)-[a-z]+-[a-z0-9]+(-[0-9]+){0,2}$/i.test(value)) {
-      return value.toLowerCase();
+    if (!value) return null;
+
+    var item = "";
+    var match = value.match(/(?:^|\/)(?:item|p)\/([a-z0-9-]+)/i);
+    if (match) item = match[1].toLowerCase();
+    else if (CONTENT_ID.test(value)) item = value.toLowerCase();
+    if (!item) return null;
+
+    var origin = "";
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value) || /^\/\//.test(value)) {
+      try {
+        origin = new URL(value, location.href).origin;
+      } catch (error) {
+        origin = "";
+      }
     }
-    return "";
+    return { item: item, origin: origin };
   }
 
   function setStatus(text, isError) {
@@ -155,12 +170,14 @@
 
   form.addEventListener("submit", function (event) {
     event.preventDefault();
-    var item = parseItem(input.value);
-    if (!item) {
+    var parsed = parseItem(input.value);
+    if (!parsed) {
       hideResult();
       setStatus("That does not look like a Silo item link or content ID.", true);
       return;
     }
+    var item = parsed.item;
+    var host = parsed.origin || location.origin;
     hideResult();
     setStatus("Looking up…", false);
     copy.disabled = true;
@@ -175,7 +192,7 @@
       if (response.status === 401 || response.status === 403) throw new Error("Your session expired. Reload the page and sign in again.");
       throw new Error("The preview could not be built right now (HTTP " + response.status + ").");
     }).then(function (data) {
-      var shareUrl = data.share_url || (location.origin + basePath + "p/" + item);
+      var shareUrl = host + basePath + "p/" + item;
       itemPath = data.item_path || ("/item/" + item);
 
       title.textContent = data.title || item;
@@ -188,6 +205,11 @@
       open.disabled = false;
       result.hidden = false;
       setStatus("Link ready.", false);
+      // Say so when the link points at a different host than this page, so a
+      // typo in a pasted address is visible rather than silent.
+      if (host !== location.origin) {
+        setStatus("Link ready, built on " + host + ".", false);
+      }
     }).catch(function (error) {
       setStatus(error.message || "Something went wrong.", true);
     });

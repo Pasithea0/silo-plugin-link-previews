@@ -118,6 +118,10 @@ func (h *Handler) cardJSON(ctx context.Context, item string) *pluginv1.HandleHTT
 	if err != nil {
 		return h.errorResponse(err)
 	}
+	// share_path is a path, not a URL: the picker composes the link on the host
+	// the person pasted, which is the address they actually reach this server
+	// at. It is often not server.public_url, so a URL built here would be the
+	// wrong one to send.
 	payload := map[string]any{
 		"ok":          true,
 		"title":       c.Title,
@@ -127,9 +131,6 @@ func (h *Handler) cardJSON(ctx context.Context, item string) *pluginv1.HandleHTT
 		"item_path":   c.RedirectPath,
 		"share_path":  "p/" + item,
 		"site_name":   c.SiteName,
-	}
-	if base := h.baseURL(ctx); base != "" {
-		payload["share_url"] = base + "/p/" + item
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
