@@ -1,14 +1,14 @@
 {
   "plugin_id": "pasithea.link-previews",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "checksum": "0000000000000000000000000000000000000000000000000000000000000000",
   "silo_api_version": "v1",
   "category": "Apps",
   "presentation": {
     "display_name": "Link Previews",
     "summary": "Rich link previews for Silo items shared outside Silo.",
-    "description_markdown": "A link to an item in Silo shows no preview when it is pasted into Discord, Slack, Telegram, Signal, WhatsApp or iMessage: the item page needs a signed-in session, so the chat client's crawler can only read the word \"Silo\".\n\nThis plugin adds a public preview page per item. Share `…/p/<content id>` instead of `…/item/<content id>` and the chat client renders the title, year, overview and artwork; anyone who opens the same link in a browser lands on the item itself.\n\nThe page is built from the content ID in the URL plus public TMDB metadata. It never reads the library, so the crawler never sees anything that belongs to the server.",
-    "setup_markdown": "### 1. Add a TMDB credential\n\nLink Previews reads public metadata from TMDB, so it needs a key of its own: a **v4 read access token** (the long `eyJ…` JWT) or a **v3 API key** (32 hex characters), both from your TMDB account under **Settings → API**. This key is separate from the one Silo's own metadata provider uses.\n\n### 2. Check the public URL\n\nChat clients only unfurl a link they can reach, so this only works if your Silo is reachable from the internet for them — a Tailscale Funnel, a tunnel, or a reverse proxy. Silo's **server URL** setting (`public_url`) must be set to that address, because preview links are built from it.\n\n### 3. Share preview links\n\nOpen **Link Previews** in the sidebar, paste an item link from your address bar, and copy the preview link it gives you. Previews look like `https://your-silo/api/v2/plugin-content/plugins/<id>/p/movie-tmdb-1340206`.\n\n### What a preview does and does not reveal\n\n- The title, year, overview and artwork come from TMDB. Nothing comes from your library.\n- By default the page answers for **any** well-formed ID, whether or not you have the item. That is deliberate: if it only answered for items you hold, anyone could walk TMDB IDs and learn exactly what your server contains.\n- Artwork is linked from TMDB's CDN, so the crawler fetching a poster never touches your server.\n- Turning on **require_library_item** changes that trade-off: previews then 404 for anything not in the library, which makes the route an enumeration oracle. Read the setting's description before enabling it.",
+    "description_markdown": "A link to an item in Silo shows no preview when it is pasted into Discord, Slack, Telegram, Signal, WhatsApp or iMessage: the item page needs a signed-in session, so the chat client's previewer only ever reads the word \"Silo\".\n\nThis plugin adds a preview page per item. Share the preview link instead of the item link and the chat client renders the title, year, overview and artwork; anyone who opens that same link in a browser lands on the item itself.\n\nThe page is built from the content ID in the URL plus public TMDB metadata. It never reads the library, so a preview never discloses anything about what this server holds.",
+    "setup_markdown": "1. **Add a TMDB credential.** Link Previews reads public metadata from TMDB, so it needs a key of its own: a v4 read access token (the long `eyJ…` token) or a v3 API key (32 characters), both from your TMDB account under Settings → API. This key is separate from the one Silo's own metadata provider uses.\n\n2. **Set the public URL.** Admin → Settings → General → Network → Public URL. Preview pages link their artwork by absolute address, so the site logo and the share links the picker builds are only complete once Silo knows its own address. Set it to whatever clients reach this server at, a Tailscale name included.\n\n3. **Share preview links.** Open Link Previews in the sidebar, paste an item link from your address bar, and copy the preview link it gives you. Previews look like `/api/v2/plugin-content/plugins/<id>/p/movie-tmdb-1340206`.\n\n**The item link itself cannot be given a preview.** A plugin is only reachable under its own path, so `/item/…` keeps serving the app shell; the preview link is a separate address that sends browsers on to the item.\n\n**What a preview shows.** The title, year, overview and artwork come from TMDB; nothing comes from the library, and artwork is fetched from TMDB's CDN rather than from this server. By default the page answers for any well-formed ID, whether or not the item is held: if it answered only for held items, anyone could walk TMDB IDs and learn exactly what this server contains. Links that are not items preview as the server itself, using the site name, description and logo below.",
     "homepage_url": "https://github.com/Pasithea0/silo-plugin-link-previews",
     "source_url": "https://github.com/Pasithea0/silo-plugin-link-previews",
     "support_url": "https://github.com/Pasithea0/silo-plugin-link-previews/issues",
@@ -29,7 +29,7 @@
       "type": "http_routes.v1",
       "id": "previews",
       "display_name": "Link previews",
-      "description": "Serves a public preview page per item, a member-only lookup the picker page uses, and the picker page itself."
+      "description": "Serves a public preview page for items and for the server itself, the logo that page shows, a member-only lookup the picker page uses, and the picker page itself."
     }
   ],
   "http_routes": [
@@ -37,6 +37,12 @@
       "id": "preview",
       "method": "GET",
       "path": "/p/*",
+      "access": "public"
+    },
+    {
+      "id": "assets",
+      "method": "GET",
+      "path": "/assets/*",
       "access": "public"
     },
     {
@@ -95,7 +101,7 @@
       "title": "Previews",
       "description": "What a preview link shows and how much it costs to serve.",
       "required": false,
-      "json_schema": "{\"type\":\"object\",\"properties\":{\"site_name\":{\"type\":\"string\"},\"prefer_backdrop\":{\"type\":\"boolean\"},\"require_library_item\":{\"type\":\"boolean\"},\"cache_ttl_seconds\":{\"type\":\"integer\"},\"max_requests_per_second\":{\"type\":\"number\"}},\"additionalProperties\":false}",
+      "json_schema": "{\"type\":\"object\",\"properties\":{\"site_name\":{\"type\":\"string\"},\"site_description\":{\"type\":\"string\"},\"site_image_url\":{\"type\":\"string\"},\"prefer_backdrop\":{\"type\":\"boolean\"},\"require_library_item\":{\"type\":\"boolean\"},\"cache_ttl_seconds\":{\"type\":\"integer\"},\"max_requests_per_second\":{\"type\":\"number\"}},\"additionalProperties\":false}",
       "admin_form": {
         "submit_label": "Save preview settings",
         "fields": [
@@ -106,6 +112,21 @@
             "control": "ADMIN_FORM_CONTROL_TEXT",
             "placeholder": "Silo",
             "default_value": "Silo"
+          },
+          {
+            "key": "site_description",
+            "label": "Site description",
+            "description": "The line under the name when a link that is not an item is shared: the home page, a library, a settings page.",
+            "control": "ADMIN_FORM_CONTROL_TEXT",
+            "placeholder": "Self-hosted media server.",
+            "default_value": "Self-hosted media server."
+          },
+          {
+            "key": "site_image_url",
+            "label": "Site image",
+            "description": "Absolute address of the image used when a link that is not an item is shared. Leave empty to use the logo this plugin serves.",
+            "control": "ADMIN_FORM_CONTROL_TEXT",
+            "placeholder": "https://example.com/logo.png"
           },
           {
             "key": "prefer_backdrop",

@@ -19,8 +19,15 @@ jobs:
           go-version: '1.26'
       - name: Test
         run: go test ./...
+      - name: Tag agrees with the manifest
+        run: |
+          version="$(python3 -c 'import json; print(json.load(open("manifest.json"))["version"])')"
+          if [ "$version" != "${GITHUB_REF_NAME#v}" ]; then
+            echo "manifest.json says $version but the tag is $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
       - name: Package every platform
-        run: VERSION="${GITHUB_REF_NAME#v}" ./scripts/package.sh
+        run: ./scripts/package.sh
       - name: Publish
         uses: softprops/action-gh-release@v2
         with:

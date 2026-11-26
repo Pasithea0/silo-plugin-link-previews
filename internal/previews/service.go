@@ -53,14 +53,21 @@ type Config struct {
 	PreferBackdrop bool
 	// CacheTTL is how long the public route asks caches to keep a page.
 	CacheTTL time.Duration
+	// SiteDescription is the body text of the server's own card: what a
+	// non-item page shows when it is shared.
+	SiteDescription string
+	// SiteImageURL overrides the image on the server's own card. Empty means
+	// the plugin serves its bundled logo, which needs a public base URL.
+	SiteImageURL string
 }
 
 // DefaultConfig returns the settings a fresh installation uses.
 func DefaultConfig() Config {
 	return Config{
-		SiteName:       "Silo",
-		PreferBackdrop: true,
-		CacheTTL:       time.Hour,
+		SiteName:        "Silo",
+		SiteDescription: "Self-hosted media server.",
+		PreferBackdrop:  true,
+		CacheTTL:        time.Hour,
 	}
 }
 
@@ -123,6 +130,32 @@ func (s *Service) Config() Config {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.cfg
+}
+
+// SiteCard builds the preview for the server itself, which is what a shared
+// link to any page that is not an item falls back to: a library, the home
+// page, a settings link. imageURL is resolved by the caller because it depends
+// on where the plugin's routes are reachable.
+func (s *Service) SiteCard(imageURL string) card.Card {
+	cfg := s.Config()
+	description := strings.TrimSpace(cfg.SiteDescription)
+	if description == "" {
+		description = "Self-hosted media server."
+	}
+	// An operator's own image wins; otherwise the caller's bundled logo does.
+	image := strings.TrimSpace(cfg.SiteImageURL)
+	if image == "" {
+		image = strings.TrimSpace(imageURL)
+	}
+	return card.Card{
+		Title:        cfg.SiteName,
+		Description:  description,
+		SiteName:     cfg.SiteName,
+		ImageURL:     image,
+		OGType:       "website",
+		RedirectPath: "/",
+		Kind:         "site",
+	}
 }
 
 // Client exposes the provider client so a configuration check can use it.

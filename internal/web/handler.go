@@ -27,6 +27,13 @@ const (
 	CardRoute = "/api/card"
 	// PickerRoute is the member-only page that builds share links.
 	PickerRoute = "/"
+	// AssetsRoute is the public prefix for the bundled preview artwork.
+	AssetsRoute = "/assets/*"
+	// SiteSlug is the slug that previews the server itself rather than an
+	// item. An empty slug means the same thing.
+	SiteSlug = "site"
+	// SiteAssetPath is where the bundled logo is served.
+	SiteAssetPath = "/assets/site.png"
 
 	contentTypeHTML = "text/html; charset=utf-8"
 	contentTypeJSON = "application/json; charset=utf-8"
@@ -48,6 +55,9 @@ type Handler struct {
 //go:embed picker.html
 var pickerHTML []byte
 
+//go:embed assets/site.png
+var siteLogoPNG []byte
+
 // Handle dispatches one proxied browser request.
 func (h *Handler) Handle(ctx context.Context, req *pluginv1.HandleHTTPRequest) *pluginv1.HandleHTTPResponse {
 	path := req.GetPath()
@@ -59,6 +69,14 @@ func (h *Handler) Handle(ctx context.Context, req *pluginv1.HandleHTTPRequest) *
 	switch {
 	case strings.HasPrefix(path, PreviewPrefix):
 		return h.preview(ctx, strings.TrimPrefix(path, PreviewPrefix))
+	case path == SiteAssetPath:
+		return &pluginv1.HandleHTTPResponse{
+			StatusCode: http.StatusOK,
+			Headers:    headers("image/png", "public, max-age=86400"),
+			Body:       siteLogoPNG,
+		}
+	case strings.HasPrefix(path, "/assets/"):
+		return textResponse(http.StatusNotFound, "not found", "no-store")
 	case path == CardRoute:
 		return h.cardJSON(ctx, queryValue(req, "item"))
 	case path == PickerRoute || path == "" || path == "/index.html":
@@ -72,6 +90,13 @@ func (h *Handler) Handle(ctx context.Context, req *pluginv1.HandleHTTPRequest) *
 func (h *Handler) preview(ctx context.Context, slug string) *pluginv1.HandleHTTPResponse {
 	// A trailing slash is a copy-paste artefact, not a different item.
 	slug = strings.TrimSuffix(strings.TrimSpace(slug), "/")
+	// Anything that is not an item falls back to the server's own card, so a
+	// shared link to the home page or a library still previews as something.
+	if slug == "" || slug == SiteSlug {
+		c := h.Service.SiteCard(h.siteImageURL(ctx))
+		cacheControl := "public, max-age=" + strconv.Itoa(int(h.Service.Config().CacheTTL.Seconds()))
+		return htmlResponse(http.StatusOK, card.Render(c), cacheControl)
+	}
 	if !h.Service.Allow() {
 		return textResponse(http.StatusTooManyRequests, "too many requests", "no-store")
 	}
@@ -129,6 +154,17 @@ func (h *Handler) errorResponse(err error) *pluginv1.HandleHTTPResponse {
 	default:
 		return textResponse(http.StatusBadGateway, "preview unavailable", "no-store")
 	}
+}
+
+// siteImageURL is where the bundled logo is reachable, which is the site
+// card's default image. Without a public base URL the logo has no address a
+// chat client could fetch, so the card is rendered without an image rather
+// than with a broken one; an operator image override still applies.
+func (h *Handler) siteImageURL(ctx context.Context) string {
+	if base := h.baseURL(ctx); base != "" {
+		return base + SiteAssetPath
+	}
+	return ""
 }
 
 func (h *Handler) baseURL(ctx context.Context) string {

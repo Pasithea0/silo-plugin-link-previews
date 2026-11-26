@@ -43,6 +43,7 @@ func TestManifestDeclaresTheRoutesTheHandlerServes(t *testing.T) {
 
 	want := map[string]route{
 		"preview": {method: "GET", path: web.PreviewRoute, access: "public"},
+		"assets":  {method: "GET", path: web.AssetsRoute, access: "public"},
 		"card":    {method: "GET", path: web.CardRoute, access: "authenticated"},
 		"picker":  {method: "GET", path: web.PickerRoute, access: "authenticated", navigable: true},
 	}
@@ -76,15 +77,16 @@ func TestManifestDeclaresTheRoutesTheHandlerServes(t *testing.T) {
 func TestManifestKeepsThePrivacyDefaults(t *testing.T) {
 	manifest := loadManifest(t)
 
-	// A public route is the whole point, but only one of them may exist.
-	publicRoutes := 0
+	// The public surface is the preview page and the logo it links to, and
+	// nothing else: every member-facing route must stay authenticated.
+	publicRoutes := map[string]bool{}
 	for _, r := range manifest.GetHttpRoutes() {
 		if r.GetAccess() == "public" {
-			publicRoutes++
+			publicRoutes[r.GetPath()] = true
 		}
 	}
-	if publicRoutes != 1 {
-		t.Fatalf("%d public routes, want exactly one", publicRoutes)
+	if len(publicRoutes) != 2 || !publicRoutes[web.PreviewRoute] || !publicRoutes[web.AssetsRoute] {
+		t.Fatalf("public routes = %v, want exactly %s and %s", publicRoutes, web.PreviewRoute, web.AssetsRoute)
 	}
 
 	// require_library_item must ship off: turning it on is what makes the
@@ -125,6 +127,8 @@ func TestSettingsFromEntries(t *testing.T) {
 		}),
 		configEntry(t, entryPreviews, map[string]any{
 			"site_name":               "Garrett's Silo",
+			"site_description":        "Movies and shows.",
+			"site_image_url":          "https://example.test/logo.png",
 			"prefer_backdrop":         false,
 			"require_library_item":    true,
 			"cache_ttl_seconds":       float64(120),
@@ -142,6 +146,9 @@ func TestSettingsFromEntries(t *testing.T) {
 	if settings.siteName != "Garrett's Silo" || settings.preferBackdrop || !settings.requireLibraryItem {
 		t.Fatalf("preview settings = %+v", settings)
 	}
+	if settings.siteDescription != "Movies and shows." || settings.siteImageURL != "https://example.test/logo.png" {
+		t.Fatalf("site card settings = %+v", settings)
+	}
 	if settings.cacheTTL != 120*time.Second {
 		t.Fatalf("cache TTL = %v", settings.cacheTTL)
 	}
@@ -154,6 +161,9 @@ func TestSettingsDefaultsAndClamping(t *testing.T) {
 	settings := settingsFromEntries(nil)
 	if settings.siteName != "Silo" || settings.language != "en-US" {
 		t.Fatalf("defaults = %+v", settings)
+	}
+	if settings.siteDescription != "Self-hosted media server." || settings.siteImageURL != "" {
+		t.Fatalf("site card defaults = %+v", settings)
 	}
 	if settings.cacheTTL != time.Hour || !settings.preferBackdrop || settings.requireLibraryItem {
 		t.Fatalf("defaults = %+v", settings)

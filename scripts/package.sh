@@ -7,10 +7,12 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# The manifest is the plugin's identity: the version it declares is the one
+# that gets packaged and released, so the tag and the manifest cannot drift
+# apart silently. An explicit VERSION still wins, for CI.
 version="${VERSION:-}"
 if [ -z "$version" ]; then
-	# A repository with no tag yet has nothing to describe; that is not an error.
-	version="$(git describe --tags --always 2>/dev/null | sed 's/^v//')" || version=""
+	version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' manifest.json)"
 fi
 version="${version:-0.1.0}"
 platforms="${PLATFORMS:-linux/amd64 linux/arm64 darwin/arm64}"

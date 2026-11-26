@@ -114,7 +114,7 @@ func TestPreviewPageFailures(t *testing.T) {
 	}{
 		{"malformed id", "/p/hello", http.StatusNotFound},
 		{"unknown item", "/p/movie-tmdb-999999", http.StatusNotFound},
-		{"directory", "/p/", http.StatusNotFound},
+		{"bad season", "/p/episode-tmdb-1399-x-5", http.StatusNotFound},
 	}
 	for _, tc := range cases {
 		resp := request(t, h, http.MethodGet, tc.path, nil)
@@ -132,7 +132,83 @@ func TestPreviewPageFailures(t *testing.T) {
 	}
 }
 
+func TestSiteCard(t *testing.T) {
+	h := newHandler(t, testBase)
+	for _, path := range []string{"/p/", "/p/site", "/p/site/"} {
+		resp := request(t, h, http.MethodGet, path, nil)
+		if resp.GetStatusCode() != http.StatusOK {
+			t.Fatalf("%s: status = %d", path, resp.GetStatusCode())
+		}
+		body := string(resp.GetBody())
+		for _, want := range []string{
+			`<meta property="og:title" content="Silo">`,
+			`<meta property="og:description" content="Self-hosted media server.">`,
+			`<meta property="og:type" content="website">`,
+			`<meta property="og:image" content="` + testBase + `/assets/site.png">`,
+			`location.replace("/")`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("%s: missing %q in:\n%s", path, want, body)
+			}
+		}
+		// The site card is not an item: it must not need a TMDB credential.
+		if strings.Contains(body, "image.tmdb.org") {
+			t.Fatalf("%s: the site card used TMDB artwork:\n%s", path, body)
+		}
+	}
+}
+
+func TestSiteCardWithoutAPublicBase(t *testing.T) {
+	h := newHandler(t, "")
+	resp := request(t, h, http.MethodGet, "/p/site", nil)
+	if strings.Contains(string(resp.GetBody()), "og:image") {
+		t.Fatalf("the logo has no fetchable address without a public base:\n%s", resp.GetBody())
+	}
+}
+
+func TestSiteCardUsesTheConfiguredImageAndText(t *testing.T) {
+	h := newHandler(t, testBase)
+	h.Service.Configure(previews.Config{
+		SiteName:        "Garrett's Silo",
+		SiteDescription: "Movies, shows and books.",
+		SiteImageURL:    "https://cdn.example.test/logo.png",
+		CacheTTL:        time.Hour,
+	}, 5)
+
+	body := string(request(t, h, http.MethodGet, "/p/site", nil).GetBody())
+	for _, want := range []string{
+		`<meta property="og:title" content="Garrett&#39;s Silo">`,
+		`<meta property="og:description" content="Movies, shows and books.">`,
+		`<meta property="og:image" content="https://cdn.example.test/logo.png">`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q in:\n%s", want, body)
+		}
+	}
+}
+
+func TestSiteLogoRoute(t *testing.T) {
+	h := newHandler(t, testBase)
+	resp := request(t, h, http.MethodGet, "/assets/site.png", nil)
+	if resp.GetStatusCode() != http.StatusOK {
+		t.Fatalf("status = %d", resp.GetStatusCode())
+	}
+	if got := resp.GetHeaders()["Content-Type"]; got != "image/png" {
+		t.Fatalf("content type = %q", got)
+	}
+	if body := resp.GetBody(); len(body) < 8 || string(body[1:4]) != "PNG" {
+		t.Fatalf("body is not a PNG (%d bytes)", len(body))
+	}
+	if got := resp.GetHeaders()["Cache-Control"]; got != "public, max-age=86400" {
+		t.Fatalf("cache-control = %q", got)
+	}
+	if resp := request(t, h, http.MethodGet, "/assets/nope.png", nil); resp.GetStatusCode() != http.StatusNotFound {
+		t.Fatalf("unknown asset status = %d", resp.GetStatusCode())
+	}
+}
+
 func TestPreviewPageUnconfigured(t *testing.T) {
+	// A preview of the server itself needs no credential: only item lookups do.
 	client := tmdb.New(tmdb.Credentials{})
 	service := previews.New(client, nil)
 	h := &Handler{Service: service}

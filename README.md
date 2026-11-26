@@ -15,6 +15,20 @@ https://your-silo/api/v2/plugin-content/plugins/<id>/p/movie-tmdb-1340206
         └── the host's plugin content mount
 ```
 
+**The item link itself cannot be given a preview.** A plugin is only reachable
+under its own path (`/api/v2/plugin-content/plugins/<id>/…`), so `/item/<id>`
+keeps serving the app shell with no tags. Making `/item/…` and other pages
+preview natively is a change to Silo's own frontend handler, not something a
+plugin can do — see [Limitations](#limitations).
+
+## Server card
+
+A preview link that is not an item — `/p/site`, the bare `/p/`, and the fallback
+for anything a shared link points at that is not an item — renders the server
+itself: the site name, a one-line description and the Silo logo, which the
+plugin serves from `/assets/site.png`. Both are configurable, and the logo can
+be swapped for any absolute image URL.
+
 ## What a preview shows, and what it does not
 
 The page is built from **the content ID in the URL** and **public TMDB
@@ -60,15 +74,17 @@ provider uses; plugins cannot read host settings.
 
 Use **Test configuration** to check it before saving.
 
-### Public URL (required for shareable links)
+### Public URL (needed for the logo and absolute links)
 
-A chat client only unfurls a link it can reach over the internet: a Tailscale
-Funnel, a tunnel or a reverse proxy. Silo's `server.public_url` setting must
-name that address, because preview URLs (`og:url` and the link the picker hands
-you) are built from the host's `plugin_proxy_base_url`.
+**Admin → Settings → General → Network → Public URL**, or `server.public_url`.
+Set it to whatever clients reach this server at — a Tailscale name counts, and
+the previewer does not have to be a crawler on the internet: Signal, for one,
+fetches previews on the device you are using.
 
-Without it the page still renders and still works when shared — only `og:url`
-and the absolute link the picker shows are missing.
+Preview pages get `og:url` and the site card gets its logo from this address.
+Without it the pages still render and item previews still work (TMDB artwork is
+already absolute) — only `og:url`, the share link text and the site card's logo
+are missing. The setting is marked restart-required in Silo.
 
 ### Settings
 
@@ -77,7 +93,9 @@ and the absolute link the picker shows are missing.
 | `tmdb.api_key` | — | TMDB v3 API key |
 | `tmdb.read_token` | — | TMDB v4 read access token (wins over the API key) |
 | `tmdb.language` | `en-US` | Metadata language |
-| `previews.site_name` | `Silo` | Label above the title |
+| `previews.site_name` | `Silo` | Label above the title; the title of the server card |
+| `previews.site_description` | `Self-hosted media server.` | Body text of the server card |
+| `previews.site_image_url` | — | Image for the server card; empty uses the bundled logo |
 | `previews.prefer_backdrop` | `true` | Landscape art for banner-style previews, poster otherwise |
 | `previews.require_library_item` | `false` | Only answer for items in the library (see above) |
 | `previews.cache_ttl_seconds` | `3600` | `Cache-Control` lifetime; also the in-memory answer cache |
@@ -88,6 +106,8 @@ and the absolute link the picker shows are missing.
 | Path | Access | Purpose |
 |---|---|---|
 | `GET /p/<content id>` | public | The Open Graph page. Sends a browser to `/item/<content id>`; a crawler reads the tags and stops. |
+| `GET /p/site`, `GET /p/` | public | The server's own card: site name, description, logo. |
+| `GET /assets/site.png` | public | The bundled logo the server card points at. |
 | `GET /api/card?item=<content id>` | authenticated | The same card as JSON, for the picker page. |
 | `GET /` | authenticated, navigable | Picker: paste an item link, copy the preview link. |
 
@@ -119,6 +139,10 @@ host that runs without a Silo instance.
 
 ## Limitations
 
+- **`/item/…` and root pages cannot preview through a plugin.** The plugin
+  route namespace is the only path a plugin controls. Native previews for those
+  URLs need Silo itself to render tags in its SPA shell — an upstream change,
+  or a fork with its own image.
 - **There is no share button in Silo's item page.** Plugins cannot inject UI
   into the item page today, so sharing is: copy the item URL from the address
   bar, paste it into **Link Previews**, copy the preview link. A host-side

@@ -110,23 +110,38 @@ func main() {
 	}
 	fmt.Printf("configuration check: ok=%v %s\n", check.GetOk(), check.GetMessage())
 
-	// 4. The public preview route, as a crawler would call it.
+	// 4. The public preview routes, as a crawler would call them, plus the
+	// member-only lookup the picker uses.
 	routes := pluginv1.NewHttpRoutesClient(conn)
-	for _, path := range []string{"/p/" + *item, "/api/card"} {
-		req := &pluginv1.HandleHTTPRequest{Method: "GET", Path: path}
-		if path == "/api/card" {
-			req.Query = structOf(map[string]any{"item": *item})
+	calls := []struct{ path, item string }{
+		{path: "/p/" + *item},
+		{path: "/p/site"},
+		{path: "/api/card", item: *item},
+	}
+	for _, call := range calls {
+		req := &pluginv1.HandleHTTPRequest{Method: "GET", Path: call.path}
+		if call.item != "" {
+			req.Query = structOf(map[string]any{"item": call.item})
 		}
 		resp, err := routes.Handle(ctx, req)
 		if err != nil {
-			fail("%s: %v", path, err)
+			fail("%s: %v", call.path, err)
 		}
-		fmt.Printf("\n=== GET %s -> %d ===\n", path, resp.GetStatusCode())
+		fmt.Printf("\n=== GET %s -> %d ===\n", call.path, resp.GetStatusCode())
 		for key, value := range resp.GetHeaders() {
 			fmt.Printf("  %s: %s\n", key, value)
 		}
 		fmt.Println(strings.TrimSpace(string(resp.GetBody())))
 	}
+
+	// 5. The logo a chat client fetches for the server's own card. Only the
+	// status and size are printed: the body is a PNG.
+	logo, err := routes.Handle(ctx, &pluginv1.HandleHTTPRequest{Method: "GET", Path: "/assets/site.png"})
+	if err != nil {
+		fail("/assets/site.png: %v", err)
+	}
+	fmt.Printf("\n=== GET /assets/site.png -> %d (%s, %d bytes) ===\n",
+		logo.GetStatusCode(), logo.GetHeaders()["Content-Type"], len(logo.GetBody()))
 }
 
 func entry(key string, values map[string]any) *pluginv1.ConfigEntry {

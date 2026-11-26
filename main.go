@@ -85,6 +85,8 @@ func (p *plugin) configure(_ context.Context, entries []*pluginv1.ConfigEntry) e
 	p.client.SetCacheTTL(settings.cacheTTL)
 	p.service.Configure(previews.Config{
 		SiteName:           settings.siteName,
+		SiteDescription:    settings.siteDescription,
+		SiteImageURL:       settings.siteImageURL,
 		RequireLibraryItem: settings.requireLibraryItem,
 		PreferBackdrop:     settings.preferBackdrop,
 		CacheTTL:           settings.cacheTTL,
@@ -209,6 +211,8 @@ type settings struct {
 	readToken          string
 	language           string
 	siteName           string
+	siteDescription    string
+	siteImageURL       string
 	cacheTTL           time.Duration
 	preferBackdrop     bool
 	requireLibraryItem bool
@@ -218,6 +222,7 @@ type settings struct {
 func settingsFromEntries(entries []*pluginv1.ConfigEntry) settings {
 	out := settings{
 		siteName:          "Silo",
+		siteDescription:   "Self-hosted media server.",
 		language:          "en-US",
 		cacheTTL:          time.Hour,
 		preferBackdrop:    true,
@@ -239,6 +244,10 @@ func settingsFromEntries(entries []*pluginv1.ConfigEntry) settings {
 			if name := stringValue(values, "site_name"); name != "" {
 				out.siteName = name
 			}
+			if description := stringValue(values, "site_description"); description != "" {
+				out.siteDescription = description
+			}
+			out.siteImageURL = stringValue(values, "site_image_url")
 			out.preferBackdrop = boolValue(values, "prefer_backdrop", out.preferBackdrop)
 			out.requireLibraryItem = boolValue(values, "require_library_item", false)
 			if ttl := intValue(values, "cache_ttl_seconds"); ttl > 0 {
